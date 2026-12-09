@@ -95,7 +95,8 @@ function isReady() {
   try {
     const marker = JSON.parse(fs.readFileSync(markerFile(), 'utf8'));
     return Boolean(marker.hermes) && fs.existsSync(path.join(venvDir(), 'bin', 'python')) &&
-      fs.existsSync(path.join(kernelDir(), 'pyproject.toml'));
+      fs.existsSync(path.join(kernelDir(), 'pyproject.toml')) &&
+      fs.existsSync(path.join(webappDir(), 'index.html'));
   } catch (err) {
     return false;
   }
@@ -538,6 +539,27 @@ async function install(force) {
 
 function ensure(options = {}) {
   if (currentPromise) return currentPromise;
+
+  // 已装好 Python/venv/内核、只缺对话界面时，单独补装 WebApp，不重跑整套。
+  const baseReady =
+    fs.existsSync(markerFile()) &&
+    fs.existsSync(path.join(venvDir(), 'bin', 'python')) &&
+    fs.existsSync(path.join(kernelDir(), 'pyproject.toml'));
+  if (baseReady && !webappReady() && !options.force) {
+    currentPromise = ensureWebapp()
+      .then(() => {
+        emit({ state: 'ready', percent: 100, message: '运行时已就绪' });
+        readyResolve({ venv: venvDir(), kernel: kernelDir() });
+      })
+      .catch((err) => {
+        currentPromise = null;
+        emit({ state: 'ready', percent: 100, message: `面板可用，对话界面待安装：${err.message}` });
+        log(`WebApp 补装失败：${err.message}`);
+        readyResolve({ venv: venvDir(), kernel: kernelDir() });
+      });
+    return currentPromise;
+  }
+
   if (isReady() && !options.force) {
     emit({ state: 'ready', percent: 100, message: '运行时已就绪' });
     readyResolve({ venv: venvDir(), kernel: kernelDir() });

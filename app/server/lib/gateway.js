@@ -150,12 +150,43 @@ function ensureWebappEnabled(port) {
   log('已在 config.yaml 追加 webapp 段并启用');
 }
 
+/**
+ * 清掉指向已退出进程的 gateway host 记录。
+ * 上游用 <HERMES_HOME>/.local/state/hermes/gateway-locks/host-gateway.json 做单例判定，
+ * 进程被强杀时会留下陈旧记录，导致后续启动报「已有一个 gateway」。
+ */
+function clearStaleHostRecord() {
+  const lockDir = path.join(paths.dataDir, '.local', 'state', 'hermes', 'gateway-locks');
+  const record = path.join(lockDir, 'host-gateway.json');
+  try {
+    const data = JSON.parse(fs.readFileSync(record, 'utf8'));
+    const pid = Number(data.pid);
+    let alive = false;
+    if (Number.isInteger(pid) && pid > 0) {
+      try {
+        process.kill(pid, 0);
+        alive = true;
+      } catch (err) {
+        alive = false;
+      }
+    }
+    if (!alive) {
+      fs.rmSync(record, { force: true });
+      log(`已清理失效的 gateway 记录（pid=${pid}）`);
+    }
+  } catch (err) {
+    /* 记录不存在或不可读，无需处理 */
+  }
+}
+
 async function start() {
   if (state.state === 'running' || state.state === 'starting') return status();
   if (!runtime.isReady()) {
     emit({ state: 'stopped', detail: '运行时尚未就绪' });
     return status();
   }
+
+  clearStaleHostRecord();
 
   const cfg = loadConfig();
   const port = await pickPort(cfg.gatewayPort);
@@ -171,7 +202,8 @@ async function start() {
 
   // 上游 1.0 由 gateway 自己的 HTTP 监听器提供 WebApp，config.yaml 里 webapp.enabled 需为真；
   // 面板会在首次启动前确保该键已写好（见 ensureWebappEnabled）。
-  child = spawn(python, ['-m', 'hermes_cli.main', 'gateway', 'run', '--quiet', '--external-supervisor'], {
+  // --replace：允许接管上次异常退出留下的 host 记录，避免「已有一个 gateway」导致的启动失败。
+  child = spawn(python, ['-m', 'hermes_cli.main', 'gateway', 'run', '--quiet', '--replace', '--external-supervisor'], {
     cwd: kernel,
     env: childEnv(port),
     stdio: ['ignore', 'pipe', 'pipe'],
