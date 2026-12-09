@@ -41,6 +41,7 @@ jobs:
     outputs:
       changed: ${{ steps.diff.outputs.changed }}
       version: ${{ steps.diff.outputs.version }}
+      app_version: ${{ steps.diff.outputs.app_version }}
       tag: ${{ steps.diff.outputs.tag }}
     steps:
       - uses: actions/checkout@v4
@@ -73,18 +74,34 @@ jobs:
           set -euo pipefail
           UP="${{ steps.upstream.outputs.version }}"
           [ -n "$UP" ] || { echo "changed=false" >> "$GITHUB_OUTPUT"; exit 0; }
-          CUR=$(sed -n 's/^HERMES_VERSION=//p' config/runtime.env | head -1)
-          APP=$(sed -n 's/^version[[:space:]]*=[[:space:]]*//p' manifest | head -1 | tr -d '\r"')
-          echo "当前内核 $CUR，当前应用版本 $APP，上游 $UP"
-          if [ "$UP" = "$CUR" ] && [ "${{ inputs.force }}" != "true" ]; then
-            echo "版本未变化，无需打包"
+          # 内核版本（上游）与应用版本（带修订号）分开看
+          CUR_KERNEL=$(sed -n 's/^HERMES_VERSION=//p' config/runtime.env | head -1)
+          CUR_APP=$(sed -n 's/^version[[:space:]]*=[[:space:]]*//p' manifest | head -1 | tr -d '\r"')
+          echo "当前内核 $CUR_KERNEL，当前应用版本 $CUR_APP，上游最新 $UP"
+
+          # 应用版本格式：<上游版本>-<修订号>，例如 1.0.0-1
+          if [ "$UP" = "$CUR_KERNEL" ] && [ "${{ inputs.force }}" != "true" ]; then
+            echo "上游版本未变化（$UP），无需打包"
             echo "changed=false" >> "$GITHUB_OUTPUT"
             exit 0
           fi
-          # 应用版本跟随上游版本；上游已发过同版本时加 -N 后缀
+
+          # 上游发了新版本：修订号从 1 开始
+          # 若上游版本与当前一致但强制重打，则在现有修订号上 +1
+          if [ "$UP" = "$CUR_KERNEL" ]; then
+            BASE="${CUR_APP%-*}"
+            REV="${CUR_APP##*-}"
+            case "$REV" in ''|*[!0-9]*) REV=1 ;; esac
+            REV=$((REV + 1))
+          else
+            REV=1
+          fi
+          APP_VER="${UP}-${REV}"
           echo "changed=true" >> "$GITHUB_OUTPUT"
           echo "version=$UP" >> "$GITHUB_OUTPUT"
-          echo "tag=v$UP" >> "$GITHUB_OUTPUT"
+          echo "app_version=$APP_VER" >> "$GITHUB_OUTPUT"
+          echo "tag=v$APP_VER" >> "$GITHUB_OUTPUT"
+          echo "将发布：内核 $UP，应用 $APP_VER，标签 v$APP_VER"
 
   build:
     name: 打包并发布
@@ -94,6 +111,7 @@ jobs:
     timeout-minutes: 40
     env:
       VERSION: ${{ needs.check.outputs.version }}
+      APP_VERSION: ${{ needs.check.outputs.app_version }}
       TAG: ${{ needs.check.outputs.tag }}
     steps:
       - uses: actions/checkout@v4
@@ -118,21 +136,21 @@ jobs:
       - name: 同步上游版本号
         run: |
           set -euo pipefail
-          python3 - "$VERSION" <<'PY'
+          python3 - "$VERSION" "$APP_VERSION" <<'PY'
           import re, sys, pathlib
-          ver = sys.argv[1]
+          kernel, app = sys.argv[1], sys.argv[2]
           root = pathlib.Path('.')
-          # runtime.env：更新 HERMES_VERSION
+          # runtime.env：HERMES_VERSION 只写上游版本（不含修订号）
           p = root / 'config' / 'runtime.env'
           text = p.read_text(encoding='utf-8')
-          text = re.sub(r'^HERMES_VERSION=.*$', f'HERMES_VERSION={ver}', text, flags=re.M)
+          text = re.sub(r'^HERMES_VERSION=.*$', f'HERMES_VERSION={kernel}', text, flags=re.M)
           p.write_text(text, encoding='utf-8')
-          # manifest：version 跟随上游
+          # manifest：应用版本 = 上游版本-修订号
           m = root / 'manifest'
           mt = m.read_text(encoding='utf-8')
-          mt = re.sub(r'^version\s*=.*$', f'version               = {ver}', mt, flags=re.M)
+          mt = re.sub(r'^version\s*=.*$', f'version               = {app}', mt, flags=re.M)
           m.write_text(mt, encoding='utf-8')
-          print(f'已同步版本 {ver}')
+          print(f'内核版本 {kernel}，应用版本 {app}')
           PY
 
       - name: 打包内核资产
@@ -178,10 +196,10 @@ jobs:
       - name: 校验产物
         run: |
           set -euo pipefail
-          PKG="dist/hermes-agent-${VERSION}.fpk"
+          PKG="dist/hermes-agent-${APP_VERSION}.fpk"
           [ -f "$PKG" ] || { echo "::error::没有生成 $PKG"; ls -l dist; exit 1; }
           python3 build/verify-fpk.py --strict "$PKG"
-          ( cd dist && sha256sum -c "hermes-agent-${VERSION}.fpk.sha256" )
+          ( cd dist && sha256sum -c "hermes-agent-${APP_VERSION}.fpk.sha256" )
 
       - name: 提交版本变更
         run: |
@@ -192,7 +210,7 @@ jobs:
           if git diff --cached --quiet; then
             echo "无变更需要提交"
           else
-            git commit -m "chore: 跟随上游 Hermes ${VERSION}"
+            git commit -m "chore: 跟随上游 Hermes ${VERSION}（应用 ${APP_VERSION}）"
             git push
           fi
 
@@ -210,20 +228,21 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ env.TAG }}
-          name: Hermes Agent ${{ env.VERSION }}
+          name: Hermes Agent ${{ env.APP_VERSION }}
           generate_release_notes: true
           body: |
-            ## Hermes Agent ${{ env.VERSION }} for fnOS
+            ## Hermes Agent ${{ env.APP_VERSION }} for fnOS
 
             跟随上游 [NousResearch/hermes-agent](https://github.com/${{ env.UPSTREAM_REPO }}/releases/tag/v${{ env.VERSION }}) 自动构建。
 
-            - 应用包：`hermes-agent-${{ env.VERSION }}.fpk`（platform=all，x86_64 / aarch64 通用）
+            - 应用包：`hermes-agent-${{ env.APP_VERSION }}.fpk`（platform=all，x86_64 / aarch64 通用）
+            - 内置内核：Hermes ${{ env.VERSION }}
             - 内核资产：`hermes-${{ env.VERSION }}-kernel.tar.gz`（应用首次启动时自动下载）
             - 更新方式：应用内「更新」页一键更新内核，或在飞牛应用中心更新应用本体
 
             安装前请校验 `.sha256` 附件。
           files: |
-            dist/hermes-agent-${{ env.VERSION }}.fpk
-            dist/hermes-agent-${{ env.VERSION }}.fpk.sha256
+            dist/hermes-agent-${{ env.APP_VERSION }}.fpk
+            dist/hermes-agent-${{ env.APP_VERSION }}.fpk.sha256
             dist/hermes-${{ env.VERSION }}-kernel.tar.gz
           fail_on_unmatched_files: true
