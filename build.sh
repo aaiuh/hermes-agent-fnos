@@ -70,6 +70,7 @@ chmod 644 "$ROOT/manifest" "$ROOT/ICON.PNG" "$ROOT/ICON_256.PNG" \
       "$ROOT/app/ui/config" "$ROOT/app/ui/index.html" "$ROOT/app/ui/app.css" "$ROOT/app/ui/app.js" \
       "$ROOT"/app/server/*.js "$ROOT"/app/server/lib/*.js "$ROOT"/wizard/* 2>/dev/null || true
 find "$ROOT/app" -type f -name '*.js' -exec chmod 644 {} +
+[ -d "$ROOT/app/bin" ] && chmod 755 "$ROOT"/app/bin/*
 find "$ROOT/app" -type f -name '*.png' -exec chmod 644 {} +
 
 # ---- 4. 打包 ----------------------------------------------------------------

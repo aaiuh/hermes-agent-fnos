@@ -120,6 +120,7 @@ async function handleApi(req, res, rest) {
       runtime: runtime.status(),
       gateway: gateway.status(),
       webapp: { ready: runtime.webappReady(), dir: runtime.webappDir() },
+      ports: { gateway: gateway.status().port, webapp: gateway.status().webappPort || 0 },
       update: update.status(),
       config: loadConfig(),
     });
@@ -231,8 +232,11 @@ function createServer() {
     // 其余全部交给 Hermes Gateway（官方 WebApp、它的 HTTP API 与 WebSocket）。
     const gw = gateway.status();
     const query = (req.url || '').includes('?') ? (req.url || '').slice((req.url || '').indexOf('?')) : '';
-    if (gw.state === 'running' && gw.port) {
-      proxy.proxyHttp(req, res, { port: gw.port, path: rest + query, prefix: PREFIX });
+    // servePort 是实际提供 WebApp 的端口（上游 1.0 由 gateway 自己的监听器提供），
+    // 回退到 gateway 端口以兼容旧行为。
+    const target = gw.servePort || gw.port;
+    if (gw.state === 'running' && target) {
+      proxy.proxyHttp(req, res, { port: target, path: rest + query, prefix: PREFIX });
       return;
     }
     // Gateway 尚未就绪：面板自己的静态资源（/、/app.js、/app.css、/images/*）仍然可访问；
@@ -284,8 +288,9 @@ async function main() {
   server.on('upgrade', (req, socket, head) => {
     const rest = stripPrefix(req.url || '/');
     const gw = gateway.status();
-    if (rest !== null && gw.state === 'running' && gw.port) {
-      proxy.proxyUpgrade(req, socket, head, { port: gw.port, path: rest });
+    const target = gw.servePort || gw.port;
+    if (rest !== null && gw.state === 'running' && target) {
+      proxy.proxyUpgrade(req, socket, head, { port: target, path: rest });
       return;
     }
     socket.destroy();

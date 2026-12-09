@@ -1,0 +1,69 @@
+#!/bin/bash
+# =============================================================================
+# hermes — 在飞牛上直接调用应用内的 Hermes CLI
+#
+# 与已装版本行为一致：通过 /usr/local/bin/hermes 软链暴露，
+# 实际执行的是应用私有 venv 里的 Hermes 命令，工作目录为内核源码目录。
+#
+# 用法：
+#   hermes                     进入交互式 CLI
+#   hermes gateway status      查看网关状态
+#   hermes -p default gateway restart
+# =============================================================================
+set -uo pipefail
+
+APP_DIR="$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/.." && pwd -P)"
+
+# 数据目录：优先用 fnOS 传入的 TRIM_PKGHOME，其次按 appname 推断
+if [ -n "${TRIM_PKGHOME:-}" ]; then
+    DATA_DIR="${TRIM_PKGHOME}/data"
+elif [ -d "/var/apps/hermes-agent/home" ]; then
+    DATA_DIR="/var/apps/hermes-agent/home/data"
+else
+    DATA_DIR="${APP_DIR}/../home/data"
+fi
+
+VENV_PY="${DATA_DIR}/venv/bin/python"
+
+if [ ! -x "$VENV_PY" ]; then
+    echo "Hermes 运行时尚未准备好。" >&2
+    echo "请先打开 Hermes Agent 应用的桌面图标，在「运行状态」里等待运行时准备完成。" >&2
+    echo "（预期位置：${VENV_PY}）" >&2
+    exit 1
+fi
+
+# 内核源码目录：读 active.json；没有则取 packaged-kernels 下最新的
+KERNEL_DIR=""
+ACTIVE="${DATA_DIR}/packaged-kernels/active.json"
+if [ -f "$ACTIVE" ]; then
+    COMMIT="$("$VENV_PY" - "$ACTIVE" <<'PY' 2>/dev/null
+import json, sys
+try:
+    print(json.load(open(sys.argv[1], encoding='utf-8')).get('commit') or '')
+except Exception:
+    print('')
+PY
+)"
+    if [ -n "$COMMIT" ] && [ -f "${DATA_DIR}/packaged-kernels/${COMMIT}/src/pyproject.toml" ]; then
+        KERNEL_DIR="${DATA_DIR}/packaged-kernels/${COMMIT}/src"
+    fi
+fi
+if [ -z "$KERNEL_DIR" ]; then
+    for d in "${DATA_DIR}"/packaged-kernels/*/src; do
+        [ -f "${d}/pyproject.toml" ] && KERNEL_DIR="$d"
+    done
+fi
+
+export HOME="$DATA_DIR"
+export HERMES_HOME="$DATA_DIR"
+export HERMES_CONFIG_DIR="$DATA_DIR"
+export PYTHONPATH="${KERNEL_DIR}${PYTHONPATH:+:$PYTHONPATH}"
+export PYTHONUNBUFFERED=1
+export PYTHONIOENCODING=utf-8
+export PATH="${DATA_DIR}/venv/bin:${DATA_DIR}/bin:${PATH}"
+
+if [ -n "$KERNEL_DIR" ]; then
+    cd "$KERNEL_DIR" || exit 1
+fi
+
+exec "$VENV_PY" -m hermes_cli.main "$@"

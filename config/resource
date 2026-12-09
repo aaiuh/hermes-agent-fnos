@@ -5,5 +5,10 @@
                 "name": "hermes-agent"
             }
         ]
+    },
+    "usr-local-linker": {
+        "bin": [
+            "bin/hermes"
+        ]
     }
 }

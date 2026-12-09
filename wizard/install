@@ -4,11 +4,15 @@
         "items": [
             {
                 "type": "tips",
-                "helpText": "<b>Hermes Agent</b><br>Nous Research 开源的 AI Agent 1.0 正式版，飞牛原生封装，不依赖 Docker。"
+                "helpText": "<b>Hermes Agent 1.0 正式版（Olympus）</b><br>Nous Research 开源 AI Agent 的飞牛原生封装，不依赖 Docker。"
             },
             {
                 "type": "tips",
-                "helpText": "• 安装包只带应用本体，<b>不包含 Python 运行时</b>。<br>• 安装完成后首次打开应用，会自动下载 Python 3.14 与依赖包（约 800 MB），请在安装后保持 NAS 联网。<br>• 依赖飞牛官方 <b>Node.js v26</b> 应用（安装时由应用中心自动处理）。<br>• 应用数据保存在应用私有目录，重装或升级时保留；卸载时可选择是否删除。"
+                "helpText": "<b>如果你已经装过旧版 Hermes Agent：</b><br>本应用与旧版是同一个应用（appname 相同），安装会<b>直接覆盖</b>。<br>• 你的模型配置、API Key、会话记录、记忆、技能、定时任务<b>全部保留</b><br>• 已下载的 Python 运行时与依赖会<b>直接复用</b>，不需要重新下载 800 MB<br>• 端口仍是 8642 / 9119 / 9120，外部访问地址不变<br><br>建议安装前先运行仓库里的 <code>preflight-upgrade.sh</code> 做一次数据备份。"
+            },
+            {
+                "type": "tips",
+                "helpText": "<b>如果是首次安装：</b><br>安装后首次打开应用会自动下载 Python 3.14 与依赖（约 800 MB），请保持 NAS 联网。<br>依赖飞牛官方 <b>Node.js v26</b> 应用（安装时由应用中心自动处理）。"
             },
             {
                 "type": "tips",

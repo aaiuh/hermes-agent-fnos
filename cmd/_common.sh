@@ -13,8 +13,11 @@ APPNAME="hermes-agent"
 GATEWAY_PREFIX="/app/hermes-agent"
 SOCKET_NAME="hermes-agent.sock"
 
-# 面板固定本地端口（仅本机回环），用于健康检查与内部 API。
-MONITOR_PORT="${HERMES_MONITOR_PORT:-18642}"
+# 端口与已装版本保持一致：gateway 8642 / dashboard 9119 / webapp 9120，
+# 被占用时面板会回退到 28642 / 29119 / 29120，并记录在 ${TRIM_PKGVAR}/service-ports.json。
+GATEWAY_PORT="${GATEWAY_PORT:-8642}"
+DASHBOARD_PORT="${DASHBOARD_PORT:-9119}"
+WEBAPP_PORT="${WEBAPP_PORT:-9120}"
 
 # 上游 Hermes 内核（通过 GitHub Release 资产固定版本，首启时下载）。
 HERMES_UPSTREAM_REPO="NousResearch/hermes-agent"
