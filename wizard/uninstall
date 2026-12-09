@@ -1,0 +1,21 @@
+[
+    {
+        "stepTitle": "卸载 Hermes Agent",
+        "items": [
+            {
+                "type": "tips",
+                "helpText": "卸载会停止应用并删除程序文件。<b>用户数据目录默认保留</b>，下次安装可继续使用。"
+            },
+            {
+                "type": "radio",
+                "field": "wizard_delete_data",
+                "label": "是否删除用户数据",
+                "initValue": "false",
+                "options": [
+                    { "label": "保留数据（推荐，重新安装后可继续使用）", "value": "false" },
+                    { "label": "完全删除（包括模型配置、会话、记忆与技能）", "value": "true" }
+                ]
+            }
+        ]
+    }
+]

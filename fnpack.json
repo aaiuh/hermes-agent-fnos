@@ -1,0 +1,53 @@
+{
+  "schema_version": "2",
+  "source_info": {
+    "name": "aaiuh飞牛应用源",
+    "author": "aaiuh",
+    "homepage": "https://github.com/aaiuh/fnos-apps",
+    "description": "飞牛 fnOS 原生应用集合。免费开源，跟随各应用上游更新。"
+  },
+  "apps": {
+    "hermes-agent": {
+      "display_name": "Hermes Agent",
+      "desc": "Hermes Agent 开源 AI Agent，1.0 正式版（Olympus）。飞牛原生封装，不依赖 Docker：应用管理面板负责模型、通讯渠道、服务与运行时，对话页内嵌上游官方 WebApp。<br/><br/><strong>核心能力：</strong><br/>• 多模型：OpenAI、Anthropic、Gemini、Kimi、MiniMax、本地模型等<br/>• 消息平台：微信、QQ、飞书、钉钉、Telegram、Discord、Slack、WhatsApp 等<br/>• 定时任务：自然语言描述的自动化调度<br/>• 持久记忆：跨会话学习和技能进化<br/>• MCP 扩展：连接 GitHub 等外部工具<br/>• 统一网关访问：复用飞牛登录态，无需单独开放端口，支持 WebSocket<br/><br/><strong>安装说明：</strong>首次启动会在应用数据目录自动下载并准备 Python 运行时与依赖（约 800 MB，需联网），进度显示在管理面板与日志中。安装包仅依赖飞牛官方 Node.js 运行时。x86_64 与 aarch64 通用同一个包。<br/><br/><strong>免责声明：</strong>本应用为 Hermes Agent 的飞牛原生封装，仅提供打包与集成，不对上游软件的安全性、稳定性作保证，使用风险由用户自行承担。",
+      "platform": [
+        "x86",
+        "arm"
+      ],
+      "categories": [
+        "AI赋能"
+      ],
+      "icon_url": "./ICON_256.PNG",
+      "preview_urls": [],
+      "readme_url": "./README.md",
+      "bug_report_url": "https://github.com/aaiuh/hermes-agent-fnos/issues",
+      "maintainer": "Nous Research",
+      "maintainer_url": "https://github.com/NousResearch/hermes-agent",
+      "distributor": "aaiuh",
+      "distributor_url": "https://github.com/aaiuh/hermes-agent-fnos",
+      "run_as": "package",
+      "install_type": "",
+      "is_docker": false,
+      "service_port": "",
+      "releases": {
+        "1.0.0": {
+          "changelog": "## 首个正式版\n\n内置 Hermes Agent 1.0.0（Olympus）官方 WebApp 与控制面板。\n\n### 主要能力\n\n- **原生运行**：应用本体是 Node.js 面板进程，只用内置模块，无需 npm 安装；Python 运行时在应用数据目录内自举，不污染系统、不使用 root。\n- **对话页即官方 WebApp**：面板把请求反向代理到 Hermes Gateway，界面与上游一致。\n- **统一网关接入**：注册 `/app/hermes-agent`，复用飞牛登录态，HTTP 与 WebSocket 都能走，不需要额外开放端口。\n- **运行时按需准备**：安装包很小；首次打开应用时自动下载私有 CPython 3.14 与 uv，并按上游 `pyproject.toml` / `uv.lock` 在应用目录创建虚拟环境安装依赖（带 SHA256 校验，国内镜像优先）。\n- **双架构单包**：`platform=all`，x86_64 与 aarch64 通用。\n- **可维护**：面板提供运行状态、一键准备/重试运行时、Gateway 重启、日志查看。\n\n### 安装\n\n飞牛应用中心 → 应用 → 「从文件安装」→ 选择下方 `.fpk`。安装前请校验 SHA256。\n\n首次启动需联网下载 Python 运行时与依赖（约 800 MB）。",
+          "updated_at": "2026-12-09",
+          "os_min_version": "1.2.1200",
+          "packages": {
+            "x86": {
+              "download_url": "https://github.com/aaiuh/hermes-agent-fnos/releases/download/v1.0.0/hermes-agent-1.0.0.fpk",
+              "sha256": "554702b8f9b29f6c532be328117d1690cc03f41f33b412aa47977870062fcae6",
+              "size": 48751
+            },
+            "arm": {
+              "download_url": "https://github.com/aaiuh/hermes-agent-fnos/releases/download/v1.0.0/hermes-agent-1.0.0.fpk",
+              "sha256": "554702b8f9b29f6c532be328117d1690cc03f41f33b412aa47977870062fcae6",
+              "size": 48751
+            }
+          }
+        }
+      }
+    }
+  }
+}

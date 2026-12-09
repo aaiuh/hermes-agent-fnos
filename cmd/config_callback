@@ -1,0 +1,11 @@
+#!/bin/bash
+# 应用设置页提交后：重启面板，让新的运行时参数生效（不会重建虚拟环境）。
+set -u
+
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+# shellcheck source=./_common.sh
+. "$SCRIPT_DIR/_common.sh"
+
+resolve_paths
+stop_monitor
+exit 0

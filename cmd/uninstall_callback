@@ -1,0 +1,33 @@
+#!/bin/bash
+# =============================================================================
+# 卸载后：按用户在向导里的选择处理用户数据。
+#   wizard_delete_data=true  删除应用私有数据与共享备份目录
+#   其他（默认）             保留用户数据，重新安装后可继续使用
+# =============================================================================
+set -u
+
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+# shellcheck source=./_common.sh
+. "$SCRIPT_DIR/_common.sh"
+
+APP_DIR="${TRIM_APPDEST:-}"
+HOME_DIR="${TRIM_PKGHOME:-}"
+VAR_DIR="${TRIM_PKGVAR:-}"
+ETC_DIR="${TRIM_PKGETC:-}"
+
+if [ "${wizard_delete_data:-false}" = "true" ]; then
+    echo "按用户选择删除应用数据"
+    for dir in "$VAR_DIR"; do
+        [ -n "$dir" ] && [ -d "$dir" ] && rm -rf "${dir:?}" 2>/dev/null
+    done
+    case "$HOME_DIR" in
+        */@apphome/*) [ -d "$HOME_DIR" ] && rm -rf "${HOME_DIR:?}" 2>/dev/null ;;
+    esac
+    case "$ETC_DIR" in
+        */@appconf/*) [ -d "$ETC_DIR" ] && rm -rf "${ETC_DIR:?}" 2>/dev/null ;;
+    esac
+else
+    echo "保留用户数据：$HOME_DIR"
+fi
+
+exit 0

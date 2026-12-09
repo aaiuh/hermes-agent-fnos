@@ -1,0 +1,16 @@
+appname               = hermes-agent
+version               = 1.0.0
+display_name          = Hermes Agent
+desc                  = Hermes Agent 是 Nous Research 开源的 AI Agent，1.0 正式版。通过飞牛应用中心原生安装，不依赖 Docker：应用管理面板负责模型、通讯渠道、服务与运行时，对话页内嵌上游官方 WebApp，支持多模型、多消息平台、定时任务、持久记忆、技能与 MCP 扩展。<br/><br/><strong>核心能力：</strong><br/>• 多模型：OpenAI、Anthropic、Gemini、Kimi、MiniMax、本地模型等<br/>• 消息平台：微信、QQ、飞书、钉钉、Telegram、Discord、Slack、WhatsApp 等<br/>• 定时任务、持久记忆、技能进化与 MCP 扩展<br/>• 统一网关访问：复用飞牛登录态，无需单独开放端口，支持 WebSocket<br/><br/><strong>安装说明：</strong>首次启动会在应用数据目录自动下载并准备 Python 运行时与依赖（约 800 MB，需联网），进度显示在管理面板与日志中。安装包仅依赖飞牛官方 Node.js 运行时。<br/><br/><strong>免责声明：</strong>本应用为 Hermes Agent 的飞牛原生封装，仅提供打包与集成，不对上游软件的安全性、稳定性作保证，使用风险由用户自行承担。
+platform              = all
+source                = thirdparty
+maintainer            = Nous Research
+maintainer_url        = https://github.com/NousResearch/hermes-agent
+distributor           = aaiuh
+distributor_url       = https://github.com/aaiuh/hermes-agent-fnos
+desktop_uidir         = ui
+desktop_applaunchname = hermes-agent.main
+changelog             = 首个正式版：内置 Hermes Agent 1.0.0（Olympus）官方 WebApp 与控制面板；统一网关访问，复用飞牛登录态；应用内一键准备 Python 运行时；支持模型配置、通讯渠道、服务启停与日志查看。
+install_dep_apps      = nodejs_v26
+os_min_version        = 1.2.1200
+ctl_stop              = true

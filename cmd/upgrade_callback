@@ -1,0 +1,35 @@
+#!/bin/bash
+# =============================================================================
+# 安装后：初始化数据目录、运行时清单与访问控制文件。
+# 必须可重复执行（重装时也会走这里），不得删除已有用户数据。
+# =============================================================================
+set -u
+
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+# shellcheck source=./_common.sh
+. "$SCRIPT_DIR/_common.sh"
+
+resolve_paths
+
+mkdir -p "$DATA_DIR"/{logs,plugins,cron,skills,sessions,workspace,memories} 2>/dev/null
+mkdir -p "$DATA_DIR/runtime" 2>/dev/null
+
+# 运行时清单：记录本应用包要求的 Hermes / Python / uv 版本，面板据此判断是否需要安装。
+if [ -f "${APP_DIR}/config/runtime.env" ]; then
+    cp -f "${APP_DIR}/config/runtime.env" "${ETC_DIR}/runtime.env" 2>/dev/null
+    chmod 644 "${ETC_DIR}/runtime.env" 2>/dev/null
+fi
+printf 'APP_VERSION=%s\nAPP_NAME=%s\nINSTALL_DATE=%s\n' \
+    "$(read_app_version)" "$APPNAME" "$(date '+%Y-%m-%d %H:%M:%S')" > "${ETC_DIR}/app-version.env"
+chmod 644 "${ETC_DIR}/app-version.env" 2>/dev/null
+
+# 预置默认生成目录，保证面板首次打开时结构完整（已存在的文件不覆盖）。
+[ -f "$DATA_DIR/config.yaml" ] || : > "$DATA_DIR/.hermes-fnos-initialized"
+
+ensure_monitor_token
+
+# 记录可见的共享目录（备份/导出用），不修改权限。
+hlog "数据目录：$DATA_DIR"
+hlog "共享目录：${TRIM_DATA_SHARE_PATHS:-未声明}"
+
+exit 0

@@ -1,0 +1,8 @@
+dist/
+*.fpk
+node_modules/
+__pycache__/
+.DS_Store
+runtime/
+venv/
+*.log

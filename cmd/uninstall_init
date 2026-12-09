@@ -1,0 +1,24 @@
+#!/bin/bash
+# =============================================================================
+# 卸载前：停止面板与子进程，避免残留进程占用文件。
+# =============================================================================
+set -u
+
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+# shellcheck source=./_common.sh
+. "$SCRIPT_DIR/_common.sh"
+
+resolve_paths
+hlog "停止应用进程"
+stop_monitor
+
+for pidfile in "${DATA_DIR}/gateway.pid" "${DATA_DIR}/dashboard.pid"; do
+    if [ -r "$pidfile" ]; then
+        pid="$(head -n 1 "$pidfile" 2>/dev/null | tr -d '[:space:]')"
+        [ -n "$pid" ] && kill -TERM "$pid" 2>/dev/null && sleep 1 && kill -KILL "$pid" 2>/dev/null
+        rm -f "$pidfile"
+    fi
+done
+rm -f "$SOCKET_PATH" 2>/dev/null
+
+exit 0

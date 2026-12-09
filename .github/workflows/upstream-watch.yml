@@ -1,0 +1,229 @@
+name: 跟随上游发版
+
+# 每两天检查一次 NousResearch/hermes-agent 的正式版（releases/latest）。
+# 上游发布新正式版时：同步版本号 → 打内核包 → 打 fpk → 提交 → 打 tag → 发 Release。
+#
+# 说明：上游仓库不是我们的，无法给它加 webhook，所以用定时轮询。
+# 每两天一次足够（上游正式版节奏约两周一个），一次检查几十秒。
+# 需要立刻出包时，用 workflow_dispatch 手动触发，或在本地 ./build.sh。
+
+on:
+  schedule:
+    # 每两天 03:00 UTC（北京时间 11:00）
+    - cron: "0 3 */2 * *"
+  workflow_dispatch:
+    inputs:
+      version:
+        description: '指定上游版本（如 1.0.0，留空则自动取 latest）'
+        required: false
+        type: string
+      force:
+        description: '版本未变化也强制重新打包'
+        required: false
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+
+concurrency:
+  group: upstream-watch
+  cancel-in-progress: false
+
+env:
+  UPSTREAM_REPO: NousResearch/hermes-agent
+  FNPACK_URL: 'https://static2.fnnas.com/fnpack/fnpack-1.3.4-linux-amd64'
+
+jobs:
+  check:
+    name: 检查上游版本
+    runs-on: ubuntu-latest
+    outputs:
+      changed: ${{ steps.diff.outputs.changed }}
+      version: ${{ steps.diff.outputs.version }}
+      tag: ${{ steps.diff.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: 取上游最新正式版
+        id: upstream
+        run: |
+          set -euo pipefail
+          INPUT="${{ inputs.version }}"
+          if [ -n "$INPUT" ]; then
+            VER="${INPUT#v}"
+            echo "手动指定版本：$VER"
+          else
+            JSON=$(curl -fsSL --retry 3 -H "Authorization: Bearer ${{ secrets.GITHUB_TOKEN }}" \
+              "https://api.github.com/repos/${UPSTREAM_REPO}/releases/latest")
+            VER=$(printf '%s' "$JSON" | python3 -c 'import json,sys; d=json.load(sys.stdin); print(d["tag_name"].lstrip("vV"))')
+            PRE=$(printf '%s' "$JSON" | python3 -c 'import json,sys; print(json.load(sys.stdin).get("prerelease", False))')
+            if [ "$PRE" = "True" ] || [ "$PRE" = "true" ]; then
+              echo "::warning::上游 latest 是预发布版，跳过"
+              echo "skip=true" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+            echo "上游最新正式版：$VER"
+          fi
+          echo "version=$VER" >> "$GITHUB_OUTPUT"
+
+      - name: 与仓库版本比对
+        id: diff
+        run: |
+          set -euo pipefail
+          UP="${{ steps.upstream.outputs.version }}"
+          [ -n "$UP" ] || { echo "changed=false" >> "$GITHUB_OUTPUT"; exit 0; }
+          CUR=$(sed -n 's/^HERMES_VERSION=//p' config/runtime.env | head -1)
+          APP=$(sed -n 's/^version[[:space:]]*=[[:space:]]*//p' manifest | head -1 | tr -d '\r"')
+          echo "当前内核 $CUR，当前应用版本 $APP，上游 $UP"
+          if [ "$UP" = "$CUR" ] && [ "${{ inputs.force }}" != "true" ]; then
+            echo "版本未变化，无需打包"
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          # 应用版本跟随上游版本；上游已发过同版本时加 -N 后缀
+          echo "changed=true" >> "$GITHUB_OUTPUT"
+          echo "version=$UP" >> "$GITHUB_OUTPUT"
+          echo "tag=v$UP" >> "$GITHUB_OUTPUT"
+
+  build:
+    name: 打包并发布
+    needs: check
+    if: needs.check.outputs.changed == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    env:
+      VERSION: ${{ needs.check.outputs.version }}
+      TAG: ${{ needs.check.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+
+      - name: 安装依赖工具
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq unzip >/dev/null
+          curl -fsSL --retry 5 --retry-all-errors -o /tmp/fnpack "$FNPACK_URL"
+          chmod +x /tmp/fnpack
+          sudo mv /tmp/fnpack /usr/local/bin/fnpack
+          fnpack --help >/dev/null
+          echo "fnpack 就绪"
+
+      - name: 同步上游版本号
+        run: |
+          set -euo pipefail
+          python3 - "$VERSION" <<'PY'
+          import re, sys, pathlib
+          ver = sys.argv[1]
+          root = pathlib.Path('.')
+          # runtime.env：更新 HERMES_VERSION
+          p = root / 'config' / 'runtime.env'
+          text = p.read_text(encoding='utf-8')
+          text = re.sub(r'^HERMES_VERSION=.*$', f'HERMES_VERSION={ver}', text, flags=re.M)
+          p.write_text(text, encoding='utf-8')
+          # manifest：version 跟随上游
+          m = root / 'manifest'
+          mt = m.read_text(encoding='utf-8')
+          mt = re.sub(r'^version\s*=.*$', f'version               = {ver}', mt, flags=re.M)
+          m.write_text(mt, encoding='utf-8')
+          print(f'已同步版本 {ver}')
+          PY
+
+      - name: 打包内核资产
+        run: |
+          set -euo pipefail
+          mkdir -p dist
+          # 内核资产：从上游 tag 取源码压缩包，作为运行时安装源。
+          # 应用安装时下载它并解压到 runtime/src，避免用户端克隆仓库。
+          URL="https://codeload.github.com/${UPSTREAM_REPO}/tar.gz/refs/tags/v${VERSION}"
+          curl -fsSL --retry 5 --retry-all-errors --connect-timeout 20 -m 900 -o "/tmp/upstream-${VERSION}.tgz" "$URL"
+          mkdir -p /tmp/kx && tar -xzf "/tmp/upstream-${VERSION}.tgz" -C /tmp/kx
+          SRC=$(find /tmp/kx -maxdepth 1 -type d -name 'hermes-agent-*' | head -1)
+          [ -n "$SRC" ] || { echo "::error::源码包结构异常"; exit 1; }
+          # 打包成 hermes-<ver>-kernel.tar.gz（内部一层目录）
+          mv "$SRC" "/tmp/kx/hermes-${VERSION}"
+          tar -czf "dist/hermes-${VERSION}-kernel.tar.gz" -C /tmp/kx "hermes-${VERSION}"
+          SIZE=$(stat -c %s "dist/hermes-${VERSION}-kernel.tar.gz")
+          SHA=$(sha256sum "dist/hermes-${VERSION}-kernel.tar.gz" | cut -d' ' -f1)
+          echo "内核资产：$SIZE 字节，sha256=$SHA"
+          # 写回 runtime.env，供面板下载时校验
+          python3 - "$SHA" "$SIZE" <<'PY'
+          import re, sys, pathlib
+          sha, size = sys.argv[1], sys.argv[2]
+          p = pathlib.Path('config/runtime.env')
+          text = p.read_text(encoding='utf-8')
+          for arch in ('x86_64', 'aarch64'):
+              for key, val in (('HERMES_KERNEL_SHA256', sha), ('HERMES_KERNEL_SIZE', size)):
+                  name = f'{key}_{arch}'
+                  if re.search(rf'^{name}=.*$', text, flags=re.M):
+                      text = re.sub(rf'^{name}=.*$', f'{name}={val}', text, flags=re.M)
+                  else:
+                      text = text.rstrip() + f'\n{name}={val}\n'
+          p.write_text(text, encoding='utf-8')
+          print('已写入内核校验信息')
+          PY
+
+      - name: 打包 FPK
+        run: |
+          set -euo pipefail
+          FNPACK="$(command -v fnpack)" ./build.sh --nosign --out dist
+          ls -l dist
+
+      - name: 校验产物
+        run: |
+          set -euo pipefail
+          PKG="dist/hermes-agent-${VERSION}.fpk"
+          [ -f "$PKG" ] || { echo "::error::没有生成 $PKG"; ls -l dist; exit 1; }
+          python3 build/verify-fpk.py --strict "$PKG"
+          ( cd dist && sha256sum -c "hermes-agent-${VERSION}.fpk.sha256" )
+
+      - name: 提交版本变更
+        run: |
+          set -euo pipefail
+          git config user.name  "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add manifest config/runtime.env fnpack.json
+          if git diff --cached --quiet; then
+            echo "无变更需要提交"
+          else
+            git commit -m "chore: 跟随上游 Hermes ${VERSION}"
+            git push
+          fi
+
+      - name: 打标签
+        run: |
+          set -euo pipefail
+          if git rev-parse "$TAG" >/dev/null 2>&1; then
+            echo "标签 $TAG 已存在，跳过"
+          else
+            git tag "$TAG"
+            git push origin "$TAG"
+          fi
+
+      - name: 发布 Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ env.TAG }}
+          name: Hermes Agent ${{ env.VERSION }}
+          generate_release_notes: true
+          body: |
+            ## Hermes Agent ${{ env.VERSION }} for fnOS
+
+            跟随上游 [NousResearch/hermes-agent](https://github.com/${{ env.UPSTREAM_REPO }}/releases/tag/v${{ env.VERSION }}) 自动构建。
+
+            - 应用包：`hermes-agent-${{ env.VERSION }}.fpk`（platform=all，x86_64 / aarch64 通用）
+            - 内核资产：`hermes-${{ env.VERSION }}-kernel.tar.gz`（应用首次启动时自动下载）
+            - 更新方式：应用内「更新」页一键更新内核，或在飞牛应用中心更新应用本体
+
+            安装前请校验 `.sha256` 附件。
+          files: |
+            dist/hermes-agent-${{ env.VERSION }}.fpk
+            dist/hermes-agent-${{ env.VERSION }}.fpk.sha256
+            dist/hermes-${{ env.VERSION }}-kernel.tar.gz
+          fail_on_unmatched_files: true

@@ -1,0 +1,106 @@
+#!/bin/bash
+# =============================================================================
+# Hermes Agent for fnOS — 启动 / 停止 / 状态
+#
+#   start  启动面板进程（Node.js）。面板会按需准备 Python 运行时并拉起 Gateway；
+#          运行时未就绪时不以失败退出，面板会展示下载进度，避免应用被标记为启动失败。
+#   stop   先停面板，再停 Gateway 与 Dashboard 子进程。
+#   status 0 运行中 / 3 未运行。
+# =============================================================================
+set -u
+
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+# shellcheck source=./_common.sh
+. "$SCRIPT_DIR/_common.sh"
+
+resolve_paths
+
+NODE_BIN="$(resolve_node_bin)" || hfail "未找到飞牛官方 Node.js 运行时（nodejs_v26），请在应用中心安装 Node.js v26 后重试。"
+
+mkdir -p "$DATA_DIR/logs" 2>/dev/null
+
+start_app() {
+    if monitor_running; then
+        hlog "面板已在运行，pid=$(cat "$PID_FILE" 2>/dev/null)"
+        return 0
+    fi
+
+    export PATH="$NODE_BIN:$PATH"
+    export HOME="$DATA_DIR"
+    export TMPDIR="${TRIM_PKGTMP:-/tmp}"
+    export HERMES_HOME="$DATA_DIR"
+    export HERMES_FNOS_DATA="$DATA_DIR"
+    export HERMES_FNOS_APP="$APP_DIR"
+    export HERMES_FNOS_VAR="$VAR_DIR"
+    export HERMES_FNOS_LOG="$LOG_FILE"
+    export HERMES_FNOS_SOCKET="$SOCKET_PATH"
+    export HERMES_FNOS_APP_VERSION="$(read_app_version)"
+    export HERMES_MONITOR_PORT="$MONITOR_PORT"
+    export HERMES_MONITOR_TOKEN_FILE="$MONITOR_TOKEN_FILE"
+    export HERMES_RUNTIME_ENV="${APP_DIR}/config/runtime.env"
+    export HERMES_GATEWAY_PREFIX="$GATEWAY_PREFIX"
+    export HERMES_GUARD_ALLOWED_RANGES="${TRIM_DATA_ACCESSIBLE_PATHS:-}"
+    export HERMES_PKG_ETC="$ETC_DIR"
+
+    ensure_monitor_token
+    rm -f "$SOCKET_PATH" 2>/dev/null
+
+    hlog "启动面板：node ${APP_DIR}/server/boot.js"
+    cd "$APP_DIR" || hfail "应用目录不可用：$APP_DIR"
+    nohup "$NODE_BIN/node" "$APP_DIR/server/boot.js" >> "$LOG_FILE" 2>&1 &
+    echo "$!" > "$PID_FILE"
+
+    if wait_socket 90; then
+        hlog "面板就绪：${SOCKET_PATH}"
+        return 0
+    fi
+
+    if ! monitor_running; then
+        tail_msg="$(tail -n 5 "$LOG_FILE" 2>/dev/null | tr '\n' ' ')"
+        rm -f "$PID_FILE"
+        hfail "面板进程启动后立即退出。请查看日志 ${LOG_FILE}。${tail_msg:+最近日志：$tail_msg}"
+    fi
+
+    # 进程仍在但 socket 未出现：继续等待属于异常，但不要杀掉进程，交给面板自检。
+    hlog "警告：面板 90 秒内未创建 socket，继续后台自检"
+    return 0
+}
+
+stop_app() {
+    hlog "停止面板"
+    stop_monitor
+    # 面板退出时会终止子进程；这里兜底清理遗留的 Gateway / Dashboard。
+    local pidfile pid
+    for pidfile in "${DATA_DIR}/gateway.pid" "${DATA_DIR}/dashboard.pid"; do
+        if [ -r "$pidfile" ]; then
+            pid="$(head -n 1 "$pidfile" 2>/dev/null | tr -d '[:space:]')"
+            if [ -n "$pid" ] && kill -0 "$pid" 2>/dev/null; then
+                kill -TERM "$pid" 2>/dev/null || true
+                sleep 1
+                kill -KILL "$pid" 2>/dev/null || true
+            fi
+            rm -f "$pidfile"
+        fi
+    done
+    rm -f "$SOCKET_PATH" 2>/dev/null
+    return 0
+}
+
+case "${1:-}" in
+    start)
+        start_app
+        ;;
+    stop)
+        stop_app
+        ;;
+    status)
+        if monitor_running; then
+            exit 0
+        fi
+        exit 3
+        ;;
+    *)
+        echo "Unknown command: ${1:-}" > "${TRIM_TEMP_LOGFILE:-/dev/null}"
+        exit 1
+        ;;
+esac

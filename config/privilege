@@ -1,0 +1,8 @@
+{
+    "defaults": {
+        "run-as": "package"
+    },
+    "username": "hermes-agent-fnos",
+    "groupname": "hermes-agent-fnos",
+    "join-groups": []
+}

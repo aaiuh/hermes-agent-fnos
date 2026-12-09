@@ -1,0 +1,19 @@
+#!/bin/bash
+# =============================================================================
+# 安装前：仅做与数据无关的检查。
+# 安装包携带的运行时清单与版本在此写入应用配置目录，供应用设置页展示。
+# =============================================================================
+set -u
+
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+# shellcheck source=./_common.sh
+. "$SCRIPT_DIR/_common.sh"
+
+resolve_paths
+
+# Node.js 是硬依赖（manifest install_dep_apps），这里给出更友好的提示。
+if ! resolve_node_bin >/dev/null; then
+    hlog "警告：未检测到 nodejs_v26，应用中心会在依赖安装完成后继续"
+fi
+
+exit 0

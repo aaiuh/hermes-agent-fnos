@@ -1,0 +1,181 @@
+name: Build FPK
+
+# 触发方式：
+#   1. 推 v* 标签 —— 打包并发布 GitHub Release（.fpk + .sha256）
+#   2. 手动运行 —— 默认只产出 artifact，不发布
+#
+# 产物命名必须和 fnpack.json 里的 download_url 完全一致：
+#   https://github.com/aaiuh/hermes-agent-fnos/releases/download/v<version>/hermes-agent-<version>.fpk
+# 打包本身由 build.sh 负责，本工作流只做「装工具 → 调 build.sh → 校验 → 发布」。
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      release:
+        description: '是否创建 Release（默认否）'
+        type: boolean
+        default: false
+
+# 发布 Release 需要写权限；其余权限一律不给
+permissions:
+  contents: write
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  FNPACK_VERSION: '1.3.4'
+  FNPACK_URL: 'https://static2.fnnas.com/fnpack/fnpack-1.3.4-linux-amd64'
+
+jobs:
+  build:
+    name: 打包并发布
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: 检出代码
+        uses: actions/checkout@v4
+        with:
+          # 标签触发时检出标签指向的提交，避免打到 main 的最新代码
+          fetch-depth: 0
+
+      - name: 安装 Node.js
+        uses: actions/setup-node@v4
+        with:
+          # manifest 依赖飞牛内置 nodejs_v26，本地校验 JS 语法也用同一个大版本
+          node-version: '24'
+
+      - name: 安装 Python 依赖
+        run: |
+          # build.sh 与 verify-fpk.py 都只用标准库，这里只做环境确认
+          python3 -VV
+          python3 -c 'import tarfile, json, struct; print("标准库就绪")'
+
+      - name: 读取 manifest 元数据
+        id: meta
+        run: |
+          set -euo pipefail
+          # manifest 是 "key = value" 文本，值里可能带空格和中文
+          APPNAME=$(sed -n 's/^appname[[:space:]]*=[[:space:]]*//p' manifest | head -1 | tr -d '\r"' | xargs)
+          VERSION=$(sed -n 's/^version[[:space:]]*=[[:space:]]*//p' manifest | head -1 | tr -d '\r"' | xargs)
+          DISPLAY_NAME=$(sed -n 's/^display_name[[:space:]]*=[[:space:]]*//p' manifest | head -1 | tr -d '\r"' | xargs)
+          OS_MIN=$(sed -n 's/^os_min_version[[:space:]]*=[[:space:]]*//p' manifest | head -1 | tr -d '\r"' | xargs)
+          [ -n "$APPNAME" ] || { echo "::error::manifest 里读不到 appname"; exit 1; }
+          [ -n "$VERSION" ] || { echo "::error::manifest 里读不到 version"; exit 1; }
+          echo "appname=$APPNAME"            >> "$GITHUB_OUTPUT"
+          echo "version=$VERSION"            >> "$GITHUB_OUTPUT"
+          echo "display_name=$DISPLAY_NAME"  >> "$GITHUB_OUTPUT"
+          echo "os_min_version=$OS_MIN"      >> "$GITHUB_OUTPUT"
+          echo "artifact=${APPNAME}-${VERSION}.fpk" >> "$GITHUB_OUTPUT"
+          echo "读到：${APPNAME} v${VERSION}（${DISPLAY_NAME}）"
+
+      - name: 校验标签与 manifest 版本一致
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          TAG: ${{ github.ref_name }}
+          VERSION: ${{ steps.meta.outputs.version }}
+        run: |
+          set -euo pipefail
+          # 标签 v1.0.0 必须对应 manifest 的 version = 1.0.0，
+          # 否则 Release 地址（.../v1.0.0/hermes-agent-1.0.0.fpk）会和包内版本对不上
+          if [ "v${VERSION}" != "$TAG" ]; then
+            echo "::error::标签 $TAG 与 manifest 的 version=${VERSION} 不一致（应为 v${VERSION}）"
+            exit 1
+          fi
+          echo "标签与版本一致：$TAG"
+
+      - name: 安装 fnpack
+        run: |
+          set -euo pipefail
+          curl -fsSL --retry 5 --retry-delay 3 --retry-all-errors \
+               -o /tmp/fnpack "$FNPACK_URL"
+          chmod +x /tmp/fnpack
+          sudo mv /tmp/fnpack /usr/local/bin/fnpack
+          fnpack --version || fnpack --help >/dev/null
+          echo "fnpack 就绪：$(command -v fnpack)（期望 $FNPACK_VERSION）"
+
+      - name: 打包
+        run: |
+          set -euo pipefail
+          # build.sh 通过 FNPACK 环境变量定位可执行文件；产物写到 dist/
+          # 标签发布走正式包（需要开发者证书才会签名），这里与本地一致用 --nosign，
+          # 签名由 release 环节之外的开发者证书流程单独处理。
+          FNPACK="$(command -v fnpack)" ./build.sh --nosign --out dist
+          echo "---- dist ----"
+          ls -l dist
+
+      - name: 校验产物结构
+        run: |
+          set -euo pipefail
+          PKG="dist/${{ steps.meta.outputs.artifact }}"
+          [ -f "$PKG" ] || { echo "::error::没有生成 $PKG"; ls -l dist; exit 1; }
+          # 结构自检：manifest / 图标尺寸 / cmd 可执行位 / JSON / 内层 app.tgz
+          python3 build/verify-fpk.py --strict "$PKG"
+
+      - name: 核对 sha256
+        id: digest
+        run: |
+          set -euo pipefail
+          PKG="dist/${{ steps.meta.outputs.artifact }}"
+          SHAFILE="${PKG}.sha256"
+          [ -f "$SHAFILE" ] || { echo "::error::build.sh 没有生成 ${SHAFILE}"; exit 1; }
+          # build.sh 写的格式是「哈希  文件名」，在 dist/ 里校验
+          ( cd dist && sha256sum -c "$(basename "$SHAFILE")" )
+          SHA=$(cut -d' ' -f1 "$SHAFILE")
+          SIZE=$(stat -c %s "$PKG")
+          echo "sha256=$SHA" >> "$GITHUB_OUTPUT"
+          echo "size=$SIZE"  >> "$GITHUB_OUTPUT"
+          # 打到运行摘要里，方便直接抄进 fnpack.json
+          {
+            echo "### ${{ steps.meta.outputs.artifact }}"
+            echo ""
+            echo '```'
+            echo "sha256 = $SHA"
+            echo "size   = $SIZE"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+          echo "::notice::${{ steps.meta.outputs.artifact }} sha256=$SHA size=$SIZE"
+
+      - name: 上传构建产物
+        uses: actions/upload-artifact@v4
+        with:
+          name: fpk-${{ steps.meta.outputs.version }}
+          path: |
+            dist/*.fpk
+            dist/*.sha256
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: 发布 Release
+        # 只在推标签时发布；手动触发需显式勾选 release
+        if: startsWith(github.ref, 'refs/tags/v') || inputs.release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ github.ref_name }}
+          name: ${{ steps.meta.outputs.display_name }} ${{ steps.meta.outputs.version }}
+          prerelease: ${{ contains(steps.meta.outputs.version, '-') }}
+          generate_release_notes: true
+          body: |
+            ## ${{ steps.meta.outputs.display_name }} ${{ steps.meta.outputs.version }}
+
+            - 应用包：`${{ steps.meta.outputs.artifact }}`
+            - 架构：all（x86_64 / aarch64 通用）
+            - 最低系统版本：${{ steps.meta.outputs.os_min_version }}
+
+            ### 安装
+
+            飞牛应用中心 → 应用 → 「从文件安装」→ 选择下方 `.fpk`。
+            安装前请校验 SHA256（见 `.sha256` 附件）。
+
+            ### 更新源
+
+            本仓库带 `fnpack.json`，可作为第三方源直接添加到应用中心：
+            `https://raw.githubusercontent.com/aaiuh/hermes-agent-fnos/main/fnpack.json`
+          files: |
+            dist/*.fpk
+            dist/*.sha256
+          fail_on_unmatched_files: true

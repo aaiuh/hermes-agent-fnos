@@ -1,0 +1,19 @@
+[
+    {
+        "stepTitle": "安装说明",
+        "items": [
+            {
+                "type": "tips",
+                "helpText": "<b>Hermes Agent</b><br>Nous Research 开源的 AI Agent 1.0 正式版，飞牛原生封装，不依赖 Docker。"
+            },
+            {
+                "type": "tips",
+                "helpText": "• 安装包只带应用本体，<b>不包含 Python 运行时</b>。<br>• 安装完成后首次打开应用，会自动下载 Python 3.14 与依赖包（约 800 MB），请在安装后保持 NAS 联网。<br>• 依赖飞牛官方 <b>Node.js v26</b> 应用（安装时由应用中心自动处理）。<br>• 应用数据保存在应用私有目录，重装或升级时保留；卸载时可选择是否删除。"
+            },
+            {
+                "type": "tips",
+                "helpText": "安装后点击桌面图标进入管理面板：先在「模型」页添加 API Key，再到「对话」页开始使用。"
+            }
+        ]
+    }
+]

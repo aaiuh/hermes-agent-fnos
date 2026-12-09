@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <title>Hermes Agent</title>
+    <link rel="icon" href="images/icon_64.png" />
+    <link rel="stylesheet" href="app.css" />
+  </head>
+  <body>
+    <header class="topbar">
+      <div class="brand">
+        <img src="images/icon_64.png" alt="" width="28" height="28" />
+        <span>Hermes Agent</span>
+        <span class="ver" id="app-version"></span>
+      </div>
+      <div class="actions">
+        <button id="btn-chat" class="primary" type="button">打开对话</button>
+        <button id="btn-restart" type="button">重启服务</button>
+      </div>
+    </header>
+
+    <main class="wrap">
+      <section class="card" id="card-runtime">
+        <h2>运行状态</h2>
+        <div class="rows">
+          <div class="row"><span>运行时</span><b id="rt-state">—</b></div>
+          <div class="row"><span>Gateway</span><b id="gw-state">—</b></div>
+          <div class="row"><span>Hermes 版本</span><b id="hermes-ver">—</b></div>
+        </div>
+        <div class="progress" id="progress-wrap" hidden>
+          <div class="bar"><i id="progress-bar"></i></div>
+          <p id="progress-msg"></p>
+        </div>
+        <p class="err" id="rt-error" hidden></p>
+        <div class="btns">
+          <button id="btn-install" type="button">准备运行时</button>
+          <button id="btn-retry" type="button" hidden>重试</button>
+        </div>
+        <p class="hint">
+          首次启动需要下载 Python 3.14 与依赖（约 800 MB），保持 NAS 联网即可。之后的启动直接复用，无需重复下载。
+        </p>
+      </section>
+
+      <section class="card" id="card-update">
+        <h2>更新</h2>
+        <div class="rows">
+          <div class="row"><span>本应用</span><b id="app-ver-row">—</b></div>
+          <div class="row"><span>Hermes 内核</span><b id="kernel-ver-row">—</b></div>
+        </div>
+        <div class="progress" id="upd-progress-wrap" hidden>
+          <div class="bar"><i id="upd-progress-bar"></i></div>
+          <p id="upd-progress-msg"></p>
+        </div>
+        <div class="btns">
+          <button id="btn-check-update" type="button">检查更新</button>
+          <button id="btn-update-kernel" class="primary" type="button" hidden>更新内核</button>
+        </div>
+        <p class="hint" id="upd-hint">
+          每两天自动检查一次上游正式版。内核可在应用内直接更新，不需要重装应用；应用本体更新请到飞牛应用中心。
+        </p>
+      </section>
+
+      <section class="card">
+        <h2>日志</h2>
+        <div class="tabs">
+          <button data-log="gateway" class="tab active" type="button">Gateway</button>
+          <button data-log="info" class="tab" type="button">安装 / 启停</button>
+          <button data-log="panel" class="tab" type="button">面板</button>
+        </div>
+        <pre id="log" class="log"></pre>
+      </section>
+    </main>
+
+    <script src="app.js"></script>
+  </body>
+</html>
