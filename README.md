@@ -59,6 +59,8 @@ hermes-agent/                 # 仓库根 = FPK 打包目录
 3. 打开桌面图标，面板会提示准备运行时；首次约需下载 800 MB，进度实时显示。
 4. 运行时就绪后点「打开对话」即可使用官方 WebApp；模型与 API Key 在 WebApp 的「设置」里填写。
 
+面板的「对话界面」一行会显示 WebApp 是否就绪；若缺失，点「修复对话界面」单独补装，不影响其他功能。
+
 ## 版本号规则
 
 应用版本 = **`<上游版本>-<修订号>`**，例如 `1.0.0-1`：
@@ -94,6 +96,7 @@ hermes-agent/                 # 仓库根 = FPK 打包目录
 | Python 3.14 | `registry.npmmirror.com` → `github.com` → `ghproxy.net` |
 | uv | 华为云 PyPI → 清华 PyPI → 官方 PyPI |
 | Hermes 内核 | `github.com` Release → `ghproxy.net` → `gh-proxy.com` |
+| 对话界面（WebApp） | 同上（CI 预构建，设备上不需要 Node 与前端构建链） |
 | Python 依赖 | 华为云 PyPI → 清华 PyPI → 官方 PyPI |
 
 ## 打包
