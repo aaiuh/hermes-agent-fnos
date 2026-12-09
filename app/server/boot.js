@@ -119,6 +119,7 @@ async function handleApi(req, res, rest) {
       hermes: paths.hermesVersion,
       runtime: runtime.status(),
       gateway: gateway.status(),
+      webapp: { ready: runtime.webappReady(), dir: runtime.webappDir() },
       update: update.status(),
       config: loadConfig(),
     });
@@ -139,6 +140,15 @@ async function handleApi(req, res, rest) {
     }
     const result = await update.updateKernel(payload.version);
     return sendJson(res, 200, result);
+  }
+
+  if (route === '/webapp/install' && method === 'POST') {
+    try {
+      const dir = await runtime.ensureWebapp();
+      return sendJson(res, 200, { ok: true, dir });
+    } catch (err) {
+      return sendJson(res, 500, { ok: false, error: err.message });
+    }
   }
 
   if (route === '/runtime/install' && method === 'POST') {

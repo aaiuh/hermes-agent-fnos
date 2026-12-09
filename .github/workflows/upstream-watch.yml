@@ -187,10 +187,35 @@ jobs:
           print('已写入内核校验信息')
           PY
 
+      - name: 构建 WebApp 前端
+        run: |
+          set -euo pipefail
+          cd /tmp/kx/hermes-${VERSION}
+          # 上游用 pnpm 12；Node 26 自带 corepack
+          corepack enable || true
+          corepack prepare pnpm@12.15.0 --activate || npm i -g pnpm@12.15.0
+          pnpm --version
+          # 只装 webapp 需要的 workspace 依赖，然后构建前端产物
+          node apps/desktop/scripts/build-webapp.mjs --out /tmp/webapp-dist 2>&1 | tail -30 || {
+            echo "::warning::build-webapp.mjs 失败，尝试 pnpm 脚本"
+            pnpm install --frozen-lockfile --filter hermes... 2>&1 | tail -20
+            pnpm --filter hermes run build:webapp 2>&1 | tail -30
+          }
+          ls -la /tmp/webapp-dist 2>/dev/null | head
+          [ -f /tmp/webapp-dist/index.html ] || {
+            # 兜底：从 apps/desktop/dist-webapp 取
+            if [ -f apps/desktop/dist-webapp/index.html ]; then
+              mkdir -p /tmp/webapp-dist && cp -r apps/desktop/dist-webapp/. /tmp/webapp-dist/
+            fi
+          }
+          [ -f /tmp/webapp-dist/index.html ] || { echo "::error::WebApp 构建失败"; exit 1; }
+          echo "WebApp 产物："$(du -sh /tmp/webapp-dist | cut -f1)
+
       - name: 打包 FPK
         run: |
           set -euo pipefail
-          FNPACK="$(command -v fnpack)" ./build.sh --nosign --out dist
+          FNPACK="$(command -v fnpack)" ./build.sh --nosign --out dist \
+            --kernel "/tmp/kx/hermes-${VERSION}" --webapp /tmp/webapp-dist
           ls -l dist
 
       - name: 校验产物
@@ -238,6 +263,7 @@ jobs:
             - 应用包：`hermes-agent-${{ env.APP_VERSION }}.fpk`（platform=all，x86_64 / aarch64 通用）
             - 内置内核：Hermes ${{ env.VERSION }}
             - 内核资产：`hermes-${{ env.VERSION }}-kernel.tar.gz`（应用首次启动时自动下载）
+            - 对话界面：`hermes-${{ env.VERSION }}-webapp.tar.gz`（预构建，设备上无需 Node 与前端构建）
             - 更新方式：应用内「更新」页一键更新内核，或在飞牛应用中心更新应用本体
 
             安装前请校验 `.sha256` 附件。

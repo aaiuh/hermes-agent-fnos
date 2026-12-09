@@ -84,6 +84,8 @@ function childEnv(port) {
     HERMES_HOME: paths.dataDir,
     HERMES_CONFIG_DIR: paths.dataDir,
     HERMES_GATEWAY_PORT: String(port),
+    // 上游支持用环境变量指定预构建的 WebApp 产物目录，避免在 NAS 上装 Node 与前端构建链。
+    HERMES_WEBAPP_DIST: runtime.webappDir(),
     HERMES_GATEWAY_HOST: '127.0.0.1',
     HERMES_WEBAPP_URL: `http://127.0.0.1:${port}`,
     TZ: loadConfig().timezone,

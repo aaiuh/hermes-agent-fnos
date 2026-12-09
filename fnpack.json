@@ -37,13 +37,13 @@
           "packages": {
             "x86": {
               "download_url": "https://github.com/aaiuh/hermes-agent-fnos/releases/download/v1.0.0-1/hermes-agent-1.0.0-1.fpk",
-              "sha256": "3d10823fc50f104d04bcd878e14d68637841886e1725d539c31ac3310261d426",
-              "size": 57939
+              "sha256": "5c5b64a174a6420653ee4bdeb647f3636fbc1bb4b7564942b5fecb5c2c782cac",
+              "size": 59187
             },
             "arm": {
               "download_url": "https://github.com/aaiuh/hermes-agent-fnos/releases/download/v1.0.0-1/hermes-agent-1.0.0-1.fpk",
-              "sha256": "3d10823fc50f104d04bcd878e14d68637841886e1725d539c31ac3310261d426",
-              "size": 57939
+              "sha256": "5c5b64a174a6420653ee4bdeb647f3636fbc1bb4b7564942b5fecb5c2c782cac",
+              "size": 59187
             }
           }
         }

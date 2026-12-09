@@ -364,6 +364,51 @@ async function ensureKernel() {
   return dir;
 }
 
+/**
+ * 下载并安装 Hermes 官方 WebApp 前端产物（纯静态文件，两架构通用）。
+ * 上游支持 HERMES_WEBAPP_DIST 指定预构建目录，因此这里把 CI 构建好的包解压到
+ * runtime/webapp，启动 Gateway 时通过环境变量指过去，用户设备无需 Node 与前端构建。
+ */
+async function ensureWebapp() {
+  const dir = path.join(runtimeRoot(), 'webapp');
+  if (fs.existsSync(path.join(dir, 'index.html'))) return dir;
+
+  const repo = env.HERMES_REPO || 'aaiuh/hermes-agent-fnos';
+  const assetName = `hermes-${paths.hermesVersion}-webapp.tar.gz`;
+  const base = `https://github.com/${repo}/releases/download/v${paths.appVersion}/${assetName}`;
+  const archive = path.join(runtimeRoot(), 'cache', assetName);
+  const expected = (env.HERMES_WEBAPP_SHA256 || '').trim();
+  const size = Number.parseInt(env.HERMES_WEBAPP_SIZE || '0', 10);
+  const urls = [base, `https://ghproxy.net/${base}`, `https://gh-proxy.com/${base}`];
+
+  await fetchAsset(urls, archive, expected || '', size || 0, 'WebApp 前端');
+  emit({ state: 'installing', step: 'WebApp', message: '解压 WebApp 前端' });
+  fs.rmSync(dir, { recursive: true, force: true });
+  fs.mkdirSync(dir, { recursive: true });
+  await extractTarGz(archive, dir);
+  if (!fs.existsSync(path.join(dir, 'index.html'))) {
+    const entries = fs.readdirSync(dir);
+    const inner = entries
+      .map((e) => path.join(dir, e))
+      .find((p) => fs.statSync(p).isDirectory() && fs.existsSync(path.join(p, 'index.html')));
+    if (inner) {
+      for (const entry of fs.readdirSync(inner)) fs.renameSync(path.join(inner, entry), path.join(dir, entry));
+      fs.rmSync(inner, { recursive: true, force: true });
+    }
+  }
+  if (!fs.existsSync(path.join(dir, 'index.html'))) throw new Error('WebApp 归档结构异常（缺少 index.html）');
+  fs.rmSync(archive, { force: true });
+  return dir;
+}
+
+function webappDir() {
+  return path.join(runtimeRoot(), 'webapp');
+}
+
+function webappReady() {
+  return fs.existsSync(path.join(webappDir(), 'index.html'));
+}
+
 async function ensureVenv(python, uv, kernel) {
   const venv = venvDir();
   const py = path.join(venv, 'bin', 'python');
@@ -372,6 +417,9 @@ async function ensureVenv(python, uv, kernel) {
     UV_PYTHON: python,
     UV_PYTHON_DOWNLOADS: 'never',
     UV_LINK_MODE: 'copy',
+    // 关键：uv sync 默认把依赖装到项目目录下的 .venv，
+    // 必须用 UV_PROJECT_ENVIRONMENT 指向我们的私有 venv，否则装错地方。
+    UV_PROJECT_ENVIRONMENT: venv,
     VIRTUAL_ENV: venv,
     PATH: `${path.dirname(python)}:${process.env.PATH}`,
     HOME: paths.dataDir,
@@ -435,7 +483,11 @@ async function ensureVenv(python, uv, kernel) {
 
   // 自检：hermes 入口可导入。
   emit({ state: 'installing', step: '自检', message: '校验 Hermes 入口' });
-  await run(py, ['-c', 'import hermes_cli, gateway; print("ok")'], { cwd: kernel, env: envVars, label: '自检' });
+  await run(py, ['-c', 'import hermes_cli, gateway, ruamel.yaml, fastapi, uvicorn; print("ok")'], {
+    cwd: kernel,
+    env: envVars,
+    label: '自检',
+  });
   return venv;
 }
 
@@ -457,6 +509,13 @@ async function install(force) {
   const uv = await ensureUv();
   const kernel = await ensureKernel();
   await ensureVenv(python, uv, kernel);
+  try {
+    await ensureWebapp();
+  } catch (err) {
+    // WebApp 拉不到不影响面板使用，启动时 Gateway 会提示需要构建；
+    // 面板「更新」页可以单独重试。
+    log(`WebApp 前端准备失败（不影响面板）：${err.message}`);
+  }
 
   fs.writeFileSync(
     markerFile(),
@@ -511,6 +570,9 @@ module.exports = {
   isReady,
   venvDir,
   pythonDir,
+  webappDir,
+  webappReady,
+  ensureWebapp,
   runtimeRoot,
   readyPromise,
 };

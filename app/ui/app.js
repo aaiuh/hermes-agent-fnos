@@ -72,7 +72,18 @@ async function refresh() {
   $('btn-install').hidden = rt.state === 'ready' || busy;
   $('btn-retry').hidden = rt.state !== 'error';
   $('btn-install').disabled = busy;
-  $('btn-chat').disabled = gw.state !== 'running';
+  $('btn-chat').disabled = gw.state !== 'running' || !(data.webapp && data.webapp.ready);
+
+  const webapp = data.webapp || {};
+  const waEl = $('webapp-state');
+  if (webapp.ready) {
+    waEl.textContent = '已就绪';
+    waEl.className = 'state-ok';
+  } else {
+    waEl.textContent = '未安装';
+    waEl.className = 'state-warn';
+  }
+  $('btn-webapp').hidden = Boolean(webapp.ready);
 
   renderUpdate(data.update || {});
 }
@@ -168,6 +179,20 @@ function bind() {
     } catch (err) {
       /* ignore */
     }
+    refresh();
+  });
+
+  $('btn-webapp').addEventListener('click', async () => {
+    $('btn-webapp').disabled = true;
+    $('btn-webapp').textContent = '安装中…';
+    try {
+      const r = await api('/webapp/install', { method: 'POST' });
+      if (!r.ok) throw new Error(r.error || '安装失败');
+    } catch (err) {
+      alert(`安装对话界面失败：${err.message}`);
+    }
+    $('btn-webapp').textContent = '修复对话界面';
+    $('btn-webapp').disabled = false;
     refresh();
   });
 

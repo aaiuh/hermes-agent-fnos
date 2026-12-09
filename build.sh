@@ -12,6 +12,8 @@
 #   FNPACK      fnpack 可执行文件路径（默认从 PATH 查找）
 #   --kernel <目录>    把该目录打包成 dist/hermes-<ver>-kernel.tar.gz（内核资产），
 #                      并把 SHA256/大小写回 config/runtime.env，供面板下载时校验
+#   --webapp <目录>    把该目录打包成 dist/hermes-<ver>-webapp.tar.gz（WebApp 前端资产），
+#                      同样回写 SHA256/大小
 # =============================================================================
 set -euo pipefail
 
@@ -19,6 +21,7 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
 OUT_DIR="${ROOT}/dist"
 SIGN=0
 KERNEL_SRC=""
+WEBAPP_DIST=""
 
 while [ $# -gt 0 ]; do
     case "$1" in
@@ -26,6 +29,7 @@ while [ $# -gt 0 ]; do
         --nosign) SIGN=0; shift ;;
         --out) OUT_DIR="${2:?--out 需要目录}"; shift 2 ;;
         --kernel) KERNEL_SRC="${2:?--kernel 需要内核源码目录}"; shift 2 ;;
+        --webapp) WEBAPP_DIST="${2:?--webapp 需要前端产物目录}"; shift 2 ;;
         -h|--help) sed -n '2,16p' "$0"; exit 0 ;;
         *) echo "未知参数：$1" >&2; exit 1 ;;
     esac
@@ -108,6 +112,34 @@ p.write_text(text, encoding='utf-8')
 print(f'内核校验信息已写入 runtime.env：{sha[:12]}… {size} 字节')
 PYEOF
     echo "内核资产：${KERNEL_PKG}（$((KSIZE / 1024 / 1024)) MB）"
+fi
+
+# ---- 4c. WebApp 前端资产（可选）---------------------------------------------
+if [ -n "$WEBAPP_DIST" ]; then
+    [ -f "$WEBAPP_DIST/index.html" ] || { echo "WebApp 产物目录缺少 index.html：$WEBAPP_DIST" >&2; exit 1; }
+    WEBAPP_TMP="$(mktemp -d)"
+    mkdir -p "${WEBAPP_TMP}/webapp"
+    tar -C "$WEBAPP_DIST" -cf - . | tar -C "${WEBAPP_TMP}/webapp" -xf -
+    WEBAPP_PKG="${OUT_DIR}/hermes-${HERMES_VERSION}-webapp.tar.gz"
+    tar -czf "$WEBAPP_PKG" -C "$WEBAPP_TMP" webapp
+    rm -rf "$WEBAPP_TMP"
+    WSHA="$(sha256sum "$WEBAPP_PKG" | cut -d ' ' -f 1)"
+    WSIZE="$(stat -c %s "$WEBAPP_PKG")"
+    printf '%s  %s\n' "$WSHA" "$(basename "$WEBAPP_PKG")" > "${WEBAPP_PKG}.sha256"
+    python3 - "$ROOT/config/runtime.env" "$WSHA" "$WSIZE" <<'PYEOF2'
+import re, sys, pathlib
+path, sha, size = sys.argv[1], sys.argv[2], sys.argv[3]
+p = pathlib.Path(path)
+text = p.read_text(encoding='utf-8')
+for key, val in (('HERMES_WEBAPP_SHA256', sha), ('HERMES_WEBAPP_SIZE', size)):
+    if re.search(rf'^{key}=.*$', text, flags=re.M):
+        text = re.sub(rf'^{key}=.*$', f'{key}={val}', text, flags=re.M)
+    else:
+        text = text.rstrip() + f'\n{key}={val}\n'
+p.write_text(text, encoding='utf-8')
+print(f'WebApp 校验信息已写入 runtime.env：{sha[:12]}… {size} 字节')
+PYEOF2
+    echo "WebApp 资产：${WEBAPP_PKG}（$((WSIZE / 1024)) KB）"
 fi
 
 # ---- 5. 产物报告 ------------------------------------------------------------
